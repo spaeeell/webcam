@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Face ID - Детекция лиц</title>
+    
+    <!-- Библиотеки -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.7.4/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #0a0a0a;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .container {
+            background: #1a1a2e;
+            border-radius: 20px;
+            padding: 30px;
+            max-width: 900px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.8);
+        }
+        h1 {
+            color: #fff;
+            text-align: center;
+            font-weight: 300;
+            margin-bottom: 25px;
+            font-size: 28px;
+            letter-spacing: 2px;
+        }
+        h1 span { color: #00d4ff; font-weight: 600; }
+
+        .settings {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 20px;
+            background: #16213e;
+            padding: 15px 20px;
+            border-radius: 12px;
+        }
+        .settings label { color: #aaa; font-size: 14px; font-weight: 500; }
+        .settings select {
+            padding: 10px 20px;
+            border-radius: 8px;
+            border: 1px solid #333;
+            background: #0f3460;
+            color: #fff;
+            font-size: 14px;
+            min-width: 250px;
+            cursor: pointer;
+            outline: none;
+        }
+        .settings select:hover { border-color: #00d4ff; }
+        .settings .camera-status {
+            color: #00d4ff;
+            font-size: 14px;
+            font-weight: 500;
+            padding: 6px 16px;
+            background: rgba(0,212,255,0.1);
+            border-radius: 20px;
+            border: 1px solid rgba(0,212,255,0.2);
+        }
+
+        .video-wrapper {
+            position: relative;
+            background: #0d0d1a;
+            border-radius: 12px;
+            overflow: hidden;
+            aspect-ratio: 4 / 3;
+            margin-bottom: 15px;
+        }
+        .video-wrapper video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .video-wrapper canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            pointer-events: none;
+        }
+
+        .info-panel {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            align-items: center;
+            justify-content: space-between;
+            background: #16213e;
+            padding: 12px 20px;
+            border-radius: 12px;
+        }
+        .face-status {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 16px;
+            color: #fff;
+            font-weight: 500;
+        }
+        .face-status .indicator {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            display: inline-block;
+            transition: background 0.2s;
+        }
+        .face-status .indicator.detected {
+            background: #00ff88;
+            box-shadow: 0 0 15px rgba(0,255,136,0.5);
+        }
+        .face-status .indicator.not-detected {
+            background: #ff4466;
+            box-shadow: 0 0 15px rgba(255,68,102,0.5);
+        }
+        .face-status .status-text.detected { color: #00ff88; }
+        .face-status .status-text.not-detected { color: #ff4466; }
+
+        .camera-name-display { color: #aaa; font-size: 14px; }
+        .camera-name-display span { color: #fff; font-weight: 500; }
+
+        .btn-restart {
+            padding: 8px 20px;
+            border: none;
+            border-radius: 8px;
+            background: #00d4ff;
+            color: #0a0a0a;
+            font-weight: 600;
+            font-size: 13px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        .btn-restart:hover { background: #00b8e6; }
+
+        .debug-panel {
+            margin-top: 15px;
+            background: #0d0d1a;
+            border-radius: 10px;
+            padding: 12px 16px;
+            border: 1px solid #2a2a4a;
+        }
+        .debug-panel .debug-title {
+            color: #888;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 6px;
+        }
+        .debug-panel .debug-line {
+            color: #aaa;
+            font-size: 13px;
+            font-family: 'Courier New', monospace;
+            padding: 3px 0;
+            border-bottom: 1px solid #1a1a2e;
+        }
+        .debug-panel .debug-line .label { color: #666; }
+        .debug-panel .debug-line .value { color: #00d4ff; font-weight: 600; }
+        .debug-panel .debug-line .value.error { color: #ff4466; }
+        .debug-panel .debug-line .value.success { color: #00ff88; }
+        .debug-panel .debug-line .value.loading { color: #ffaa00; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1><span></span></h1>
+
+    <div class="settings">
+        <label for="cameraSelect">📷 Выберите камеру:</label>
+        <select id="cameraSelect">
+            <option value="">— Загрузка... —</option>
+        </select>
+        <div class="camera-status" id="cameraStatus">⏳ Ожидание...</div>
+    </div>
+
+    <div class="video-wrapper">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="overlayCanvas"></canvas>
+    </div>
+
+    <div class="info-panel">
+        <div class="face-status">
+            <span class="indicator not-detected" id="indicator"></span>
+            <span class="status-text not-detected" id="statusText">⏳ Ожидание...</span>
+        </div>
+        <div class="camera-name-display">
+            📸 Камера: <span id="currentCameraName">Не выбрана</span>
+        </div>
+        <button class="btn-restart" id="restartBtn">⟳ Перезапустить</button>
+    </div>
+
+    <div class="debug-panel">
+        <div class="debug-title">🔧 Отладка</div>
+        <div class="debug-line"><span class="label">Модели:</span> <span class="value loading" id="debugModel">⏳ Загрузка...</span></div>
+        <div class="debug-line"><span class="label">Источник:</span> <span class="value loading" id="debugSource">⏳</span></div>
+        <div class="debug-line"><span class="label">Видео (w×h):</span> <span class="value" id="debugVideo">—</span></div>
+        <div class="debug-line"><span class="label">Canvas (w×h):</span> <span class="value" id="debugCanvas">—</span></div>
+        <div class="debug-line"><span class="label">Лиц найдено:</span> <span class="value" id="debugDetections">0</span></div>
+        <div class="debug-line"><span class="label">Статус:</span> <span class="value" id="debugDetectorStatus">⏳ Ожидание</span></div>
+        <div class="debug-line"><span class="label">FPS:</span> <span class="value" id="debugFps">0</span></div>
+    </div>
+</div>
+
+<script>
+// ============================================================
+// ЭЛЕМЕНТЫ
+// ============================================================
+const video = document.getElementById('video');
+const canvas = document.getElementById('overlayCanvas');
+const ctx = canvas.getContext('2d');
+const cameraSelect = document.getElementById('cameraSelect');
+const cameraStatus = document.getElementById('cameraStatus');
+const currentCameraName = document.getElementById('currentCameraName');
+const indicator = document.getElementById('indicator');
+const statusText = document.getElementById('statusText');
+
+const debugModel = document.getElementById('debugModel');
+const debugSource = document.getElementById('debugSource');
+const debugVideo = document.getElementById('debugVideo');
+const debugCanvas = document.getElementById('debugCanvas');
+const debugDetections = document.getElementById('debugDetections');
+const debugDetectorStatus = document.getElementById('debugDetectorStatus');
+const debugFps = document.getElementById('debugFps');
+
+let currentStream = null;
+let currentDeviceId = null;
+let isDetectionRunning = false;
+let modelsLoaded = false;
+let frameCount = 0;
+let lastFpsUpdate = Date.now();
+
+// ============================================================
+// СГЛАЖИВАНИЕ КООРДИНАТ
+// ============================================================
+class SmoothBox {
+    constructor(smoothFactor = 0.25) {
+        this.smoothFactor = smoothFactor;
+        this.hasValue = false;
+        this.x = 0;
+        this.y = 0;
+        this.w = 0;
+        this.h = 0;
+    }
+    
+    update(newX, newY, newW, newH) {
+        if (!this.hasValue) {
+            this.x = newX;
+            this.y = newY;
+            this.w = newW;
+            this.h = newH;
+            this.hasValue = true;
+        } else {
+            this.x = this.x + (newX - this.x) * this.smoothFactor;
+            this.y = this.y + (newY - this.y) * this.smoothFactor;
+            this.w = this.w + (newW - this.w) * this.smoothFactor;
+            this.h = this.h + (newH - this.h) * this.smoothFactor;
+        }
+        return this;
+    }
+    
+    get() {
+        return { x: this.x, y: this.y, w: this.w, h: this.h };
+    }
+    
+    reset() {
+        this.hasValue = false;
+        this.x = 0;
+        this.y = 0;
+        this.w = 0;
+        this.h = 0;
+    }
+}
+
+const smoothBox = new SmoothBox(0.25);
+
+// ============================================================
+// РАЗМЕР CANVAS
+// ============================================================
+function resizeCanvas() {
+    const rect = video.getBoundingClientRect();
+    canvas.width = rect.width || video.videoWidth || 640;
+    canvas.height = rect.height || video.videoHeight || 480;
+    debugCanvas.textContent = `${Math.round(canvas.width)}×${Math.round(canvas.height)}`;
+}
+
+// ============================================================
+// КАМЕРЫ
+// ============================================================
+async function getCameras() {
+    try {
+        await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+            .then(stream => stream.getTracks().forEach(t => t.stop()))
+            .catch(() => {});
+    } catch (e) {}
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.filter(d => d.kind === 'videoinput');
+}
+
+async function populateCameraList() {
+    try {
+        const cameras = await getCameras();
+        cameraSelect.innerHTML = '';
+        if (cameras.length === 0) {
+            cameraSelect.innerHTML = '<option value="">❌ Камер нет</option>';
+            cameraStatus.textContent = '❌ Нет камер';
+            return;
+        }
+        cameras.forEach((cam, index) => {
+            const opt = document.createElement('option');
+            opt.value = cam.deviceId;
+            opt.textContent = cam.label || `Камера ${index + 1}`;
+            cameraSelect.appendChild(opt);
+        });
+        cameraStatus.textContent = `📷 ${cameras.length} камер`;
+        if (cameras.length > 0) {
+            cameraSelect.value = cameras[0].deviceId;
+            startCamera(cameras[0].deviceId);
+        }
+    } catch (err) {
+        console.error('Ошибка:', err);
+        cameraStatus.textContent = '❌ Ошибка';
+    }
+}
+
+// ============================================================
+// ЗАПУСК КАМЕРЫ
+// ============================================================
+async function startCamera(deviceId) {
+    if (currentStream) {
+        currentStream.getTracks().forEach(t => t.stop());
+        currentStream = null;
+    }
+
+    smoothBox.reset();
+
+    const label = cameraSelect.options[cameraSelect.selectedIndex]?.text || 'Камера';
+    currentCameraName.textContent = label;
+
+    try {
+        const constraints = {
+            video: {
+                deviceId: { exact: deviceId },
+                width: { ideal: 640 },
+                height: { ideal: 480 },
+            },
+            audio: false,
+        };
+
+        currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = currentStream;
+        await video.play();
+
+        currentDeviceId = deviceId;
+        cameraStatus.textContent = '✅ Работает';
+        cameraStatus.style.color = '#00ff88';
+
+        video.addEventListener('loadedmetadata', () => {
+            resizeCanvas();
+            debugVideo.textContent = `${video.videoWidth}×${video.videoHeight}`;
+        }, { once: true });
+
+        if (video.videoWidth > 0) {
+            resizeCanvas();
+            debugVideo.textContent = `${video.videoWidth}×${video.videoHeight}`;
+        }
+
+        await loadModels();
+
+    } catch (err) {
+        console.error('Ошибка камеры:', err);
+        cameraStatus.textContent = '❌ Ошибка';
+        cameraStatus.style.color = '#ff4466';
+        currentCameraName.textContent = 'Недоступна';
+    }
+}
+
+// ============================================================
+// ⭐ ГИБРИДНАЯ ЗАГРУЗКА: СНАЧАЛА ИЗ ПАПКИ, ПОТОМ ИЗ ИНТЕРНЕТА
+// ============================================================
+async function loadModels() {
+    debugModel.textContent = '⏳ Загрузка моделей...';
+    debugModel.className = 'value loading';
+    
+    try {
+        if (typeof faceapi === 'undefined') {
+            throw new Error('face-api.js не загрузился');
+        }
+        
+        // Пробуем загрузить из локальной папки weights
+        try {
+            debugSource.textContent = '📁 Локально (./weights/)';
+            debugSource.className = 'value loading';
+            
+            const LOCAL_URL = './weights/';
+            console.log('📥 Попытка загрузки из:', LOCAL_URL);
+            
+            await faceapi.nets.tinyFaceDetector.loadFromUri(LOCAL_URL);
+            await faceapi.nets.faceLandmark68Net.loadFromUri(LOCAL_URL);
+            
+            modelsLoaded = true;
+            debugModel.textContent = '✅ Модели загружены (локально)!';
+            debugModel.className = 'value success';
+            debugSource.textContent = '📁 Локально ✅';
+            debugSource.className = 'value success';
+            debugDetectorStatus.textContent = '🔄 Готов к работе';
+            debugDetectorStatus.className = 'value';
+            
+            startDetection();
+            return;
+            
+        } catch (localError) {
+            console.warn('⚠️ Локальная загрузка не удалась:', localError.message);
+            debugSource.textContent = '📁 Локально ❌ → 🌐 Интернет';
+            debugSource.className = 'value error';
+            
+            // Если локально не получилось — пробуем из интернета
+            try {
+                debugSource.textContent = '🌐 Загрузка из интернета...';
+                debugSource.className = 'value loading';
+                
+                const CDN_URL = 'https://cdn.jsdelivr.net/npm/@justadudewhohacks/face-api.js@master/weights/';
+                console.log('📥 Попытка загрузки из:', CDN_URL);
+                
+                await faceapi.nets.tinyFaceDetector.loadFromUri(CDN_URL);
+                await faceapi.nets.faceLandmark68Net.loadFromUri(CDN_URL);
+                
+                modelsLoaded = true;
+                debugModel.textContent = '✅ Модели загружены (из интернета)!';
+                debugModel.className = 'value success';
+                debugSource.textContent = '🌐 Интернет ✅';
+                debugSource.className = 'value success';
+                debugDetectorStatus.textContent = '🔄 Готов к работе';
+                debugDetectorStatus.className = 'value';
+                
+                startDetection();
+                return;
+                
+            } catch (cdnError) {
+                console.error('❌ И интернет не помог:', cdnError.message);
+                debugSource.textContent = '🌐 Интернет ❌';
+                debugSource.className = 'value error';
+                throw new Error('Не удалось загрузить модели ни локально, ни из интернета');
+            }
+        }
+        
+    } catch (err) {
+        console.error('❌ Ошибка:', err);
+        debugModel.textContent = '❌ ' + err.message;
+        debugModel.className = 'value error';
+        debugDetectorStatus.textContent = '❌ Модели не загружены';
+        debugDetectorStatus.className = 'value error';
+        showHelpMessage();
+    }
+}
+
+// ============================================================
+// ПОДСКАЗКА
+// ============================================================
+function showHelpMessage() {
+    const existing = document.querySelector('.help-message');
+    if (existing) existing.remove();
+    
+    const msg = document.createElement('div');
+    msg.className = 'help-message';
+    msg.style.cssText = `
+        background: #1a2a2e;
+        border: 1px solid #ffaa00;
+        border-radius: 10px;
+        padding: 15px 20px;
+        margin-top: 10px;
+        color: #ffdd88;
+        font-size: 14px;
+        text-align: center;
+        line-height: 1.6;
+    `;
+    msg.innerHTML = `
+        ⚠️ <strong>Не удалось загрузить модели!</strong><br>
+        Проверьте:<br>
+        1. Папка <code style="background:#0a0a0a;padding:2px 8px;border-radius:4px;">weights</code> есть в репозитории<br>
+        2. В ней есть файлы: tiny_face_detector_model-weights_manifest.json и другие<br>
+        3. Или проверьте интернет-соединение для загрузки с CDN
+    `;
+    document.querySelector('.debug-panel').after(msg);
+}
+
+// ============================================================
+// ДЕТЕКЦИЯ ЛИЦ
+// ============================================================
+function startDetection() {
+    if (isDetectionRunning) return;
+    if (!modelsLoaded) {
+        console.warn('Модели ещё не загружены');
+        return;
+    }
+
+    isDetectionRunning = true;
+    debugDetectorStatus.textContent = '🔄 Детекция активна';
+    debugDetectorStatus.className = 'value';
+    console.log('🔄 Детекция запущена');
+
+    async function detectFrame() {
+        if (!isDetectionRunning) return;
+        if (!video || video.readyState < 2 || video.videoWidth === 0) {
+            requestAnimationFrame(detectFrame);
+            return;
+        }
+
+        try {
+            let detections = [];
+            try {
+                detections = await faceapi.detectAllFaces(
+                    video,
+                    new faceapi.TinyFaceDetectorOptions({
+                        inputSize: 224,
+                        scoreThreshold: 0.5
+                    })
+                );
+            } catch (innerErr) {
+                requestAnimationFrame(detectFrame);
+                return;
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            debugDetections.textContent = detections.length;
+            
+            frameCount++;
+            const now = Date.now();
+            if (now - lastFpsUpdate > 1000) {
+                debugFps.textContent = frameCount;
+                frameCount = 0;
+                lastFpsUpdate = now;
+            }
+
+            if (detections.length === 0) {
+                smoothBox.reset();
+                
+                indicator.className = 'indicator not-detected';
+                statusText.className = 'status-text not-detected';
+                statusText.textContent = '👤 Лица нет';
+                debugDetectorStatus.textContent = '❌ Лиц не найдено';
+                debugDetectorStatus.className = 'value error';
+            } else {
+                const detection = detections[0];
+                const box = detection.box;
+                
+                const scaleX = canvas.width / video.videoWidth;
+                const scaleY = canvas.height / video.videoHeight;
+                
+                const rawX = box.x * scaleX;
+                const rawY = box.y * scaleY;
+                const rawW = box.width * scaleX;
+                const rawH = box.height * scaleY;
+                
+                const smoothed = smoothBox.update(rawX, rawY, rawW, rawH);
+                const { x, y, w, h } = smoothed.get();
+
+                ctx.strokeStyle = '#00ff88';
+                ctx.lineWidth = 4;
+                ctx.shadowColor = '#00ff88';
+                ctx.shadowBlur = 20;
+                ctx.strokeRect(x, y, w, h);
+                ctx.shadowBlur = 0;
+
+                ctx.fillStyle = 'rgba(0, 255, 136, 0.08)';
+                ctx.fillRect(x, y, w, h);
+
+                ctx.font = 'bold 18px Segoe UI, sans-serif';
+                ctx.fillStyle = '#00ff88';
+                ctx.shadowColor = '#00ff88';
+                ctx.shadowBlur = 10;
+                ctx.fillText('👤 Face', x + 10, y + 32);
+                ctx.shadowBlur = 0;
+
+                indicator.className = 'indicator detected';
+                statusText.className = 'status-text detected';
+                statusText.textContent = '✅ Лицо обнаружено!';
+                debugDetectorStatus.textContent = '✅ Лицо найдено!';
+                debugDetectorStatus.className = 'value success';
+            }
+
+        } catch (err) {
+            // Игнорируем ошибки
+        }
+
+        requestAnimationFrame(detectFrame);
+    }
+
+    detectFrame();
+}
+
+function stopDetection() {
+    isDetectionRunning = false;
+    smoothBox.reset();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    indicator.className = 'indicator not-detected';
+    statusText.className = 'status-text not-detected';
+    statusText.textContent = '⏳ Остановлено';
+    debugDetectorStatus.textContent = '⏹ Остановлена';
+    debugDetectorStatus.className = 'value';
+    console.log('⏹ Детекция остановлена');
+}
+
+// ============================================================
+// ОБРАБОТЧИКИ
+// ============================================================
+cameraSelect.addEventListener('change', () => {
+    const id = cameraSelect.value;
+    if (id) startCamera(id);
+});
+
+document.getElementById('restartBtn').addEventListener('click', () => {
+    if (currentDeviceId) {
+        startCamera(currentDeviceId);
+    } else {
+        populateCameraList();
+    }
+});
+
+window.addEventListener('resize', () => {
+    if (video.videoWidth > 0) resizeCanvas();
+});
+
+// ============================================================
+// ЗАПУСК
+// ============================================================
+async function init() {
+    await populateCameraList();
+    if (!currentStream) {
+        cameraStatus.textContent = '⚠️ Выберите камеру';
+        cameraStatus.style.color = '#ffaa00';
+    }
+}
+
+init();
+</script>
+</body>
+</html>
