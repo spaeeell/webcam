@@ -563,9 +563,9 @@ function startDetection() {
                 const scaleY = canvas.height / video.videoHeight;
                 
                 const rawX = box.x * scaleX;
-                const rawY = box.y * scaleY;
+                const rawY = box.y * scaleY - (box.height * scaleY * 0.3);  // ← сдвигаем вверх на 30%
                 const rawW = box.width * scaleX;
-                const rawH = box.height * scaleY;
+                const rawH = box.height * scaleY * 1.3;  // ← увеличиваем высоту на 30%
                 
                 const smoothed = smoothBox.update(rawX, rawY, rawW, rawH);
                 const { x, y, w, h } = smoothed.get();
